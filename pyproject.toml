@@ -1,0 +1,93 @@
+[project]
+name = "sttich"
+version = "0.1.0"
+description = "Local speech-to-text: meeting transcription with speaker diarization and a dictation server (offline, sherpa-onnx, Parakeet, Whisper)"
+readme = "README.md"
+requires-python = "==3.11.*"
+license = { text = "MIT" }
+keywords = ["transcription", "diarization", "speech-to-text", "sherpa-onnx", "parakeet"]
+
+dependencies = [
+    "sherpa-onnx==1.13.2",
+    # sherpa-onnx loads onnxruntime.dll dynamically; the DLL lives in the separate
+    # package sherpa-onnx-core. Its wheel metadata declares the coupling
+    # (Requires-Dist: sherpa-onnx-core==<version>), but the sdist metadata of
+    # sherpa-onnx does NOT — so uv does not pull the package transitively.
+    # Without core, Windows falls back to System32\onnxruntime.dll (ORT 1.17,
+    # Windows ML) -> "API version [24] not available". Must match sherpa-onnx exactly.
+    "sherpa-onnx-core==1.13.2",
+    "numpy>=1.24",
+    "scikit-learn>=1.9.0",
+]
+
+[project.optional-dependencies]
+# Engine "faster-whisper" (CTranslate2): beam search instead of sherpa's fixed
+# greedy decoding, batched on the GPU. Versions as tested on a GTX 1080
+# (Pascal, sm_61); the model is downloaded from HuggingFace on first use.
+faster-whisper = [
+    "faster-whisper==1.2.1",
+    "ctranslate2==4.8.1",
+]
+# cuBLAS/cuDNN for CTranslate2 as wheels, no CUDA toolkit needed. Deliberately
+# the cu126 releases: they still ship Pascal kernels. Must be on
+# LD_LIBRARY_PATH (site-packages/nvidia/{cublas,cudnn}/lib).
+gpu = [
+    "nvidia-cublas-cu12==12.6.4.1",
+    "nvidia-cudnn-cu12==9.5.1.17",
+]
+# Engine "moonshine" (server only): Moonshine Streaming Tiny-de via plain
+# onnxruntime, because sherpa-onnx does not support the streaming architecture.
+# Same version that faster-whisper brings anyway (uv.lock).
+moonshine = [
+    "onnxruntime==1.30.0",
+]
+# HTTP server (sttich-server): dictation (OpenAI API) and meeting jobs.
+server = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+]
+
+[project.scripts]
+sttich = "sttich.cli:main"
+sttich-server = "sttich.server:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["sttich"]
+
+[tool.uv]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "httpx>=0.27",  # FastAPI TestClient (tests/test_server.py)
+    # property-based tests and mutation testing (docs/architecture/testing.md)
+    "hypothesis>=6.100",
+    "mutmut>=3.2",
+]
+# uv manages the venv and Python 3.11 automatically (uv sync)
+
+[tool.pytest.ini_options]
+# Only collect tests/: mutmut puts a copy of the tests under mutants/, which a
+# pytest run without a path would otherwise collect twice (import conflict).
+testpaths = ["tests"]
+
+[tool.mutmut]
+# Mutation testing on the core modules (docs/architecture/testing.md).
+# source_paths copies the whole package so the tests can import it; only the
+# files in only_mutate are mutated.
+source_paths = ["sttich/"]
+only_mutate = ["sttich/stream.py", "sttich/server.py", "sttich/transcribe.py", "sttich/glossary.py", "sttich/candidates.py"]
+# Two exclusions, both about collecting under mutants/, not about what they test:
+# - tests/test_tr_eval_excerpt.py imports scripts/tr_eval.py via a sys.path
+#   hack; mutants/ has no scripts/, so collection would fail. It proves nothing
+#   under mutation anyway (scripts/ is not mutated). It runs in the normal suite.
+# - tests/test_glossary_writing.py::test_contract_writing counts the public
+#   functions of sttich.glossary via vars(); mutmut's trampoline adds hundreds of
+#   x_*__mutmut_* functions, the test turns red and the stats phase aborts. It
+#   kills no mutants. It runs in the normal suite.
+pytest_add_cli_args = ["--ignore-glob=*test_tr_eval_excerpt.py", "--deselect=tests/test_glossary_writing.py::test_contract_writing"]

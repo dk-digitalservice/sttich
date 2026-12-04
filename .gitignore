@@ -1,0 +1,72 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# uv / venv
+.venv/
+venv/
+
+# Platform launchers — generated per machine by install.py (absolute path)
+sttich.bat
+
+# Temporary files (audio conversion)
+temp/
+tmp/
+*.tmp
+
+# Recordings — never commit (privacy + size). Git matches these patterns
+# case-sensitively, but recorders like to produce .MP3/.WAV — hence both spellings.
+*.mp3
+*.MP3
+*.wav
+*.WAV
+*.m4a
+*.M4A
+*.ogg
+*.OGG
+*.opus
+*.OPUS
+*.flac
+*.FLAC
+*.aac
+*.AAC
+*.wma
+*.WMA
+
+# Transcript outputs — never commit
+output/
+
+# Eval references / ground-truth transcripts — contain meeting content (privacy)
+WordTranskriptionUndSprecher.txt
+transkript_*.txt
+*transcript*.txt
+*referenz*.txt
+*reference*.txt
+
+# IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS
+.DS_Store
+.DS_Store?
+Thumbs.db
+desktop.ini
+ehthumbs.db
+
+# Logs
+*.log
+logs/
+
+# Test tools: mutmut working directory and the hypothesis example database
+mutants/
+.hypothesis/
+.pytest_cache/

@@ -1,0 +1,16 @@
+/* Waybar styles for the dictation module. Classes are set by sttich-dictate.sh. */
+#custom-sttich { padding: 0 8px; }
+#custom-sttich.inactive { opacity: 0.5; }
+#custom-sttich.active { color: #a6e3a1; }
+#custom-sttich.processing {
+  color: #f9e2af;
+  animation: sttich-pulse 1s ease-in-out infinite;
+}
+/* Local fallback server instead of the remote one. */
+#custom-sttich.active-local { color: #fab387; }
+#custom-sttich.processing-local {
+  color: #fab387;
+  animation: sttich-pulse 1s ease-in-out infinite;
+}
+#custom-sttich.error { color: #f38ba8; }
+@keyframes sttich-pulse { from { opacity: 1; } to { opacity: 0.4; } }

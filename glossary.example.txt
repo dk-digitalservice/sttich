@@ -1,0 +1,11 @@
+# sttich glossary — proper names the transcription tends to get wrong.
+# Format: Correct = Variant1, Variant2   (variants optional)
+# "!" before a spelling: literal match only, no fuzzy matching.
+# Pass it with --glossary-file; the server reloads it without a restart.
+
+Ferdium = Pferdium
+sttich = Sittich, Citich
+sttich-server = Sittich-Server
+Kubernetes = Cuba Netties
+PipeWire = Pipe Wire
+!aiserver = Haiserver, !AI-Server

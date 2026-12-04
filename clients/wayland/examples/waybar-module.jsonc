@@ -1,0 +1,14 @@
+// Waybar module for the dictation status. Add "custom/sttich" to a modules list
+// and adjust the paths to where the sttich client scripts live.
+// No polling: sttich-dictate.sh sends signal 12 (SIGRTMIN+12) on every state change.
+"custom/sttich": {
+  "exec": "~/sttich/clients/wayland/sttich-waybar.sh",
+  "return-type": "json",
+  "format": "{text}",
+  "interval": "once",
+  "signal": 12,
+  "tooltip": true,
+  "on-click": "~/sttich/clients/wayland/sttich-toggle.sh",
+  "on-click-middle": "~/sttich/clients/wayland/sttich-toggle.sh --no-enter",
+  "on-click-right": "~/sttich/clients/wayland/sttich-toggle.sh --right"
+}
