@@ -12,8 +12,10 @@ The name is STT plus *Sittich*, German for parakeet, one of the engines.
   speaker labels and timestamps (`sttich meeting.m4a`). Speaker count is
   estimated automatically.
 - **Dictation server:** `sttich-server` keeps one model loaded and serves an
-  OpenAI-compatible `/v1/audio/transcriptions` endpoint, a streaming endpoint
-  that transcribes while you are still speaking, and meeting jobs over HTTP.
+  OpenAI-compatible `/v1/audio/transcriptions` endpoint, meeting jobs over
+  HTTP, and a dictation stream that is transcribed while you are still
+  speaking, so the text is ready about a second after you stop (see
+  [Fast without live streaming](#fast-without-live-streaming)).
 - **Dictation client for Wayland/sway:** press a key, speak, press again; the
   text lands in the window you started in. Falls back from a GPU server on your
   LAN to a local CPU server automatically.
@@ -24,6 +26,20 @@ The name is STT plus *Sittich*, German for parakeet, one of the engines.
 
 Built for German first (the default language), but the engines are
 multilingual.
+
+## Fast without live streaming
+
+Dictation in sttich has no live preview, and it does not need one to feel
+instant. The client sends the audio to the server while you speak. The server
+cuts it at speech pauses into blocks of at most 28 s and transcribes each block
+as soon as it is complete. When you stop, only the last block is left, so the
+text arrives about a second later.
+
+Why not real streaming with text appearing as you talk? A running preview is
+distracting while you think aloud, and streaming models are weaker than
+models that see a whole sentence. Cutting at pauses lets sttich run a full
+model (Whisper large-v3-turbo with beam search on a GPU) and still be fast.
+Details: [docs/architecture/chunking.md](docs/architecture/chunking.md).
 
 ## Engines
 
@@ -139,10 +155,9 @@ pw-record --raw --rate 16000 --channels 1 --format s16 - \
   | curl -X POST -T - 'http://localhost:9001/v1/audio/stream?language=de'
 ```
 
-The server cuts the stream at speech pauses into blocks of at most 28 s and
-transcribes them during the upload, so the wait after you stop is at most one
-block (about 2 s on a laptop CPU, well under 1 s on a GPU). Dictation always
-goes before meeting work in the queue.
+The wait after you stop is at most one block (about 2 s on a laptop CPU, well
+under 1 s on a GPU; see [Fast without live streaming](#fast-without-live-streaming)).
+Dictation always goes before meeting work in the queue.
 
 Start options: `--engine`, `--device auto|cuda|cpu`, `--compute-type`,
 `--threads`, `--host`, `--port`, `--glossary-file`, `--candidates-file`.
