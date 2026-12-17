@@ -48,6 +48,13 @@
 # the text then stays in the clipboard only instead of landing, Enter
 # included, in the wrong window.
 #
+# Music: STTICH_DICTATE_MEDIA, default pause. pause fades the output out,
+# pauses every MPRIS player that is playing (Spotify, YouTube in the browser,
+# mpv …), and after the recording starts exactly those again and fades back
+# in. duck fades the output down to STTICH_DICTATE_DUCK (fraction, default 0.2)
+# instead and back up afterwards, for sources without MPRIS. off leaves sound
+# alone. The fade runs alongside pw-record, the first words are not delayed.
+#
 # Paste: STTICH_DICTATE_PASTE, default sttich-paste.sh next to this script
 # (Ctrl+Shift+V in terminals, Ctrl+V elsewhere). Empty = clipboard only.
 #
@@ -82,6 +89,10 @@ GAIN=${STTICH_DICTATE_GAIN:-$(tr -d '[:space:]' 2>/dev/null <"$GAIN_FILE")}
 REMOTE_TIMEOUT_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/sttich-dictate/remote-timeout
 REMOTE_TIMEOUT=${STTICH_DICTATE_REMOTE_TIMEOUT:-$(tr -d '[:space:]' 2>/dev/null <"$REMOTE_TIMEOUT_FILE")}
 [[ ${REMOTE_TIMEOUT:-} =~ ^[0-9]+([.][0-9]+)?$ ]] || REMOTE_TIMEOUT=3
+MEDIA=${STTICH_DICTATE_MEDIA:-pause}
+DUCK=${STTICH_DICTATE_DUCK:-0.2}
+[[ $DUCK =~ ^[0-9]+([.][0-9]+)?$ ]] || DUCK=0.2
+SINK=@DEFAULT_AUDIO_SINK@
 KEEP=5
 TAG=sttich-dictate
 QUERY="language=$LANGUAGE&response_format=json"
@@ -259,6 +270,66 @@ deliver() {
     return 0
 }
 
+# --- Music: pause or duck while recording -------------------------------------
+# State per recording in $RUN/<id>.media: first line the output volume before,
+# then the players that were paused.
+
+sink_volume() {
+    # "Volume: 0.40" or "Volume: 0.40 [MUTED]"; muted counts as nothing to fade.
+    wpctl get-volume "$SINK" 2>/dev/null | awk '!/MUTED/ && $1 == "Volume:" { print $2 }'
+}
+
+# fade FROM TO SECONDS: output volume in steps of 50 ms.
+fade() {
+    local v
+    for v in $(awk -v a="$1" -v b="$2" -v t="$3" 'BEGIN {
+            n = int(t / 0.05); if (n < 1) n = 1
+            for (i = 1; i <= n; i++) printf "%.3f\n", a + (b - a) * i / n }'); do
+        wpctl set-volume "$SINK" "$v" 2>/dev/null
+        sleep 0.05
+    done
+}
+
+media_hold() {
+    local id=$1 vol p players=()
+    [ "$MEDIA" = off ] && return 0
+    vol=$(sink_volume)
+    if [ "$MEDIA" = duck ]; then
+        [ -n "$vol" ] || return 0
+        echo "$vol" >"$RUN/$id.media"
+        fade "$vol" "$(awk -v v="$vol" -v d="$DUCK" 'BEGIN { printf "%.3f", v * d }')" 0.4
+        return 0
+    fi
+    for p in $(playerctl -l 2>/dev/null); do
+        [ "$(playerctl -p "$p" status 2>/dev/null)" = Playing ] && players+=("$p")
+    done
+    [ ${#players[@]} -gt 0 ] || return 0
+    printf '%s\n' "$vol" "${players[@]}" >"$RUN/$id.media"
+    [ -n "$vol" ] && fade "$vol" 0 0.4
+    for p in "${players[@]}"; do playerctl -p "$p" pause 2>/dev/null; done
+    if [ -n "$vol" ]; then
+        # Let the players stop before the volume comes back, else a blip.
+        sleep 0.3
+        wpctl set-volume "$SINK" "$vol" 2>/dev/null
+    fi
+    log "paused: ${players[*]}"
+}
+
+media_release() {
+    local id=$1 vol p players=()
+    [ -e "$RUN/$id.media" ] || return 0
+    { read -r vol; mapfile -t players; } <"$RUN/$id.media"
+    rm -f "$RUN/$id.media"
+    if [ "$MEDIA" = duck ]; then
+        fade "$(sink_volume)" "$vol" 1
+        return 0
+    fi
+    [ -n "$vol" ] && wpctl set-volume "$SINK" 0 2>/dev/null
+    for p in "${players[@]}"; do playerctl -p "$p" play 2>/dev/null; done
+    [ -n "$vol" ] && fade 0 "$vol" 1
+    log "resumed: ${players[*]}"
+}
+
 # --- The recording itself, runs inside the unit ------------------------------
 session() {
     local id=$1 file="$RECORDINGS/$1.pcm" resp="$RUN/$1.json" url='' used='' text='' code=000
@@ -268,6 +339,9 @@ session() {
     local rec=$!
     echo "$rec" >"$RUN/$id.pid"
     log "recording $id (pw-record $rec, gain $GAIN)"
+    # Alongside the recording; the release waits for it.
+    media_hold "$id" &
+    local hold=$!
 
     if ! url=$(pick_url); then
         log "no address reachable"
@@ -295,6 +369,12 @@ session() {
 
     wait "$rec" 2>/dev/null
     rm -f "$RUN/$id.pid"
+    # Music back right away, not only after the text: in the background, the
+    # fade-in must not delay the transcription. On exit the session waits for
+    # it, otherwise systemd would kill it with the unit.
+    wait "$hold" 2>/dev/null
+    media_release "$id" &
+    trap wait EXIT
     local bytes
     bytes=$(stat -c %s "$file" 2>/dev/null || echo 0)
     log "recording finished: $((bytes / 32000)) s"

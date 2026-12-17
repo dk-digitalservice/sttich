@@ -52,8 +52,8 @@ let
     (k: v: "--set-default ${k} ${lib.escapeShellArg v}") env);
 
   dictateDeps = with pkgs; [
-    bash coreutils curl findutils gnugrep gnused jq libnotify pipewire procps
-    sway systemd util-linux wl-clipboard wtype
+    bash coreutils curl findutils gawk gnugrep gnused jq libnotify pipewire
+    playerctl procps sway systemd util-linux wireplumber wl-clipboard wtype
   ];
 in
 {

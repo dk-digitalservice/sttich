@@ -172,6 +172,11 @@ server that answers and pastes the result, `sttich-waybar.sh` shows the status.
 Example sway bindings and a waybar module are in `clients/wayland/examples/`.
 Every recording is kept locally until it was transcribed, so a dead server
 loses nothing (`sttich-dictate.sh retry`).
+While you speak, music is paused: the client fades the output out, pauses
+every MPRIS player that is playing (Spotify, YouTube in the browser, …) and
+resumes exactly those afterwards with a fade-in. `STTICH_DICTATE_MEDIA=duck`
+turns the output down instead (to `STTICH_DICTATE_DUCK`, default 0.2), `off`
+leaves sound alone.
 
 ## Glossary
 
