@@ -42,11 +42,11 @@
 # Each recording runs as its own systemd-run unit sttich-dictate-<time>, so
 # the output is in the journal: journalctl --user -t sttich-dictate
 #
-# The text is inserted into the window that had focus at the start, and only
-# while it still has focus. Switching windows while waiting for the text is
-# deliberately not supported (dictation is fast enough to wait in the window);
-# the text then stays in the clipboard only instead of landing, Enter
-# included, in the wrong window.
+# The text is inserted into the window that had focus at the start. If focus
+# moved meanwhile (for example a tap on the waybar icon to stop the recording,
+# which focuses another output), that window gets focus back first and the text
+# lands there. If it is gone, the text stays in the clipboard only instead of
+# landing, Enter included, in the wrong window.
 #
 # Music: STTICH_DICTATE_MEDIA, default pause. pause fades the output out,
 # pauses every MPRIS player that is playing (Spotify, YouTube in the browser,
@@ -258,10 +258,17 @@ deliver() {
     want=$(cat "$RUN/$id.con" 2>/dev/null)
     now=$(focused_con)
     if [ -n "$want" ] && [ "$now" != "$want" ]; then
-        log "window changed, not inserted"
-        notify -t 5000 -i edit-paste "Dictation · window changed" \
-            "Not inserted, the text is in the clipboard."
-        return 0
+        # Focus the start window again (still open?) and only paste if that worked.
+        swaymsg "[con_id=$want] focus" >/dev/null 2>&1
+        sleep 0.1
+        now=$(focused_con)
+        if [ "$now" != "$want" ]; then
+            log "window changed and gone, not inserted"
+            notify -t 5000 -i edit-paste "Dictation · window changed" \
+                "Not inserted, the text is in the clipboard."
+            return 0
+        fi
+        log "window changed, refocused the start window"
     fi
     "$PASTE"
     [ -e "$RUN/$id.noenter" ] && return 0
