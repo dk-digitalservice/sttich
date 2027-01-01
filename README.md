@@ -190,8 +190,10 @@ Ferdium = Pferdium, Ferdiom
 Matching is fuzzy (Levenshtein) on a normalized form; a `!` marks a spelling
 that must match literally. Start the server with `--glossary-file`; per request
 the query parameter `glossary` adds entries. With `--candidates-file` the
-server also collects reported misheard names; `tools/glossary/` has the two
-command-line tools to report and review them. Details:
+server also collects reported misheard names and records what it replaced;
+`tools/glossary/` has the two command-line tools to report and review them. An
+accepted spelling that would replace another known name or a common German word
+is refused unless marked with `!`. Details:
 [docs/architecture/glossary.md](docs/architecture/glossary.md),
 [docs/architecture/candidates.md](docs/architecture/candidates.md),
 [tools/glossary/README.md](tools/glossary/README.md).
@@ -216,7 +218,10 @@ Tests need no GPU and no model. On a shared machine use
 
 ## License
 
-MIT, © 2026 DK Digitalservice. See [LICENSE](LICENSE).
+MIT, © 2026 DK Digitalservice. See [LICENSE](LICENSE). Exception: the word list
+`sttich/words_de.txt` comes from
+[FrequencyWords](https://github.com/hermitdave/FrequencyWords) (OpenSubtitles) and
+is CC BY-SA 4.0.
 
 Built on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx),
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper),

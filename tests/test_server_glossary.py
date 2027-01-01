@@ -127,6 +127,7 @@ JOB_FIELD_LIST = [
     "id", "filename", "speakers", "meeting_date", "prefix", "language",
     "status", "created", "started", "finished", "audio_seconds", "asr",
     "diarization", "error", "markdown", "merged", "glossary", "glossary_file",
+    "record",
 ]
 
 LOGGER = "sttich.glossary"
@@ -646,6 +647,7 @@ def test_contract_job_has_the_two_glossary_fields_at_the_end():
                      meeting_date="2026-10-06", prefix="", language="de")
     assert job.glossary == []
     assert job.glossary_file is None
+    assert job.record is None
     # Two jobs do NOT share the list (default_factory, not default).
     second = server.Job(id="b" * 12, filename="y.m4a", speakers=None,
                         meeting_date="2026-10-06", prefix="", language="de")
@@ -910,7 +912,7 @@ def test_processing_seconds_does_not_include_the_substitution(state, case,
     clock = _Clock()
     called = []
 
-    def _substitute(text, entries, *, log=True):
+    def _substitute(text, entries, *, log=True, record=None):
         called.append((text, log))
         clock.tick(1000.0)
         return text

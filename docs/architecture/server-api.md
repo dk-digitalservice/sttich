@@ -137,7 +137,7 @@ from the code.
   not on the object that happened to be the first caller.
 - **No auth.** Meant for a trusted LAN or VPN. If the service becomes reachable
   beyond that, auth is a prerequisite, not an option, for everything. This also
-  applies to the five glossary endpoints: whoever reaches the service may
+  applies to the six glossary endpoints: whoever reaches the service may
   report, read and decide, i.e. write the glossary file. Roles via bearer
   tokens were considered and deferred until practice demands them.
 - **The deployment does not change the interface.** `create_app` knows no
@@ -238,16 +238,16 @@ concurrency) is in `candidates.md`, the text addition to the glossary file in
 - **ONE start switch, server only, never the CLI:** `--candidates-file PATH`
   (the candidate file; the archive lies next to it), default `None`. `main()`
   builds `candidates.CandidateBox(args.candidates_file,
-  glossary_path=args.glossary_file or None)` exactly when the path is given and
+  glossary_path=args.glossary_file or None, guard=guard.check)` exactly when the path is given and
   not empty. A missing file means an empty box; broken lines do not stop the
   start (WARNING per file). No switch for tokens or roles.
 - **`create_app(engine, glossary=None, candidates=None)`**, all three
   positional-or-keyword. `main()` passes as keywords exactly those of the given
   switches; never a written-out `None`.
 - **`Engine` stays unchanged, and the seven points stay seven (SA-4).** None of
-  the five glossary endpoints reads an engine attribute, queues anything in the
+  the six glossary endpoints reads an engine attribute, queues anything in the
   `GpuQueue` or touches a job.
-- **The five endpoints:**
+- **The six endpoints:**
 
   | Endpoint | Purpose |
   |---|---|
@@ -256,12 +256,13 @@ concurrency) is in `candidates.md`, the text addition to the glossary file in
   | `POST /v1/glossary/candidates` | report candidates |
   | `POST /v1/glossary/candidates/decide` | accept or reject |
   | `GET /v1/glossary/candidates/archive` | the decided messages |
+  | `GET /v1/glossary/replacements` | heard → replaced, with counts (`candidates.md`, "Replacements") |
 
   None reads an `Authorization` header; sending one changes no response, and no
   endpoint ever answers 401 or 403.
-- **Order of checks, the same at all five:** (1) SWITCH: `GET /v1/glossary`
+- **Order of checks, the same at all six:** (1) SWITCH: `GET /v1/glossary`
   without `glossary=` answers exactly 404 (`detail` names `--glossary-file`);
-  the four candidate endpoints without `candidates=` answer exactly 404
+  the five endpoints of the box without `candidates=` answer exactly 404
   (`detail` names `--candidates-file`), without reading, writing or creating a
   file and without reading the body. (2) BODY: only then does a POST handler
   read the body. Why switch before body: an unconfigured endpoint answers like
@@ -349,7 +350,7 @@ concurrency) is in `candidates.md`, the text addition to the glossary file in
 | SA-15 | If merged meeting segments contain a glossary hit, `job.merged` carries the replaced text as NEW objects with all other fields unchanged, and `_run_job` itself logs no replacement line (those come from the speaker turns in `build_markdown`). |
 | SA-16 | A meeting job ends `done` with the entries `merge(job.glossary, [])` without a file, `merge(job.glossary, file.entries())` otherwise; the file is read exactly once, at the END of the job. |
 | SA-17 | `main` passes to `create_app` as FIRST positional argument exactly the `Engine` object it built. |
-| SA-19 | For every app (`create_app(engine)`, with `glossary=`, with `candidates=`, with both) the five glossary endpoints ignore any `Authorization` header and never answer 401/403; without the respective switch they answer exactly 404 without file access or body read; with it they answer as described in "Glossary maintenance". |
+| SA-19 | For every app (`create_app(engine)`, with `glossary=`, with `candidates=`, with both) the six glossary endpoints ignore any `Authorization` header and never answer 401/403; without the respective switch they answer exactly 404 without file access or body read; with it they answer as described in "Glossary maintenance". |
 | SA-20 | `main()` builds a `CandidateBox` exactly when `--candidates-file` is given and non-empty, a `FileGlossary` exactly when `--glossary-file` is, passes exactly those as keywords and the built engine as first argument; `logging.basicConfig` (INFO, with `%(name)s`) runs first; there is no token or role switch (unknown switches end with exit code 2); all other switches keep their names, types, choices and defaults. |
 
 SA-18 was rejected (covered by SA-11).

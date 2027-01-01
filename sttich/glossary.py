@@ -13,7 +13,7 @@ import logging
 import os
 import threading
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 # Tuning values (glossary.md, "Tuning values"): fuzzy from 6 characters of
 # normal form, distance at most len // 4. Read as module attributes on EVERY
@@ -172,14 +172,16 @@ _Candidate = collections.namedtuple(
 
 
 def replace(text: str, entries: Sequence[Entry],
-            *, log: bool = True) -> str:
+            *, log: bool = True,
+            record: Callable[[str, str, int], None] | None = None) -> str:
     """The replacement of ONE text (whole dictation, speaker turn, segment).
 
     Without entries and without matches this is the identity, byte for byte,
     with no log line (GL-1). A marked spelling only matches literally (the
     `wording` of the core), as an exact match with distance 0 and the length
     of ITS normal form; the three constants do not apply to it (glossary.md,
-    "Literal").
+    "Literal"). `record(core, name, distance)` is called per change,
+    independent of `log`.
     """
     min_chars = FUZZY_MIN_CHARS
     divisor = FUZZY_DISTANCE_DIVISOR
@@ -239,6 +241,13 @@ def replace(text: str, entries: Sequence[Entry],
                     distance=d,
                 ))
 
+    # Exact beats fuzzy on the SAME window: what is written correctly is never
+    # replaced by a longer spelling that is merely similar (glossary.md).
+    exact = {(c.word_index, c.word_count)
+             for c in candidates if c.distance == 0}
+    candidates = [c for c in candidates if c.distance == 0
+                  or (c.word_index, c.word_count) not in exact]
+
     # Accept in ranking order as long as all words are free; then lock them.
     # There is no second pass over the replaced text.
     taken: set[int] = set()
@@ -260,6 +269,8 @@ def replace(text: str, entries: Sequence[Entry],
         pieces.append(k.name)
         cursor = end
         core = text[start:end]
+        if record is not None and core != k.name:
+            record(core, k.name, k.distance)
         if log and core != k.name:
             _log.info(
                 "%s → %s (%s, d=%d)",

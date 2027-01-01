@@ -7,6 +7,7 @@ only file accesses are the three seams `_read`, `_append`, `_replace`, looked
 up through the module at runtime so a test can hook them.
 """
 
+import collections
 import dataclasses
 import json
 import logging
@@ -17,7 +18,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 
 from sttich import glossary
@@ -199,6 +200,11 @@ def archive_path(path) -> pathlib.Path:
     return p.with_name(p.stem + ".archive" + p.suffix)
 
 
+def replacements_path(path) -> pathlib.Path:
+    p = pathlib.Path(path)
+    return p.with_name(p.stem + ".replacements" + p.suffix)
+
+
 # --- Lines -------------------------------------------------------------------
 
 def _valid(raw: bytes, keys: tuple[str, ...]):
@@ -238,11 +244,17 @@ class CandidateBox:
 
     def __init__(self, path: str | os.PathLike, *,
                  glossary_path: str | os.PathLike | None = None,
-                 clock=time.time) -> None:
+                 clock=time.time,
+                 guard: Callable[[Sequence[glossary.Entry], glossary.Entry],
+                                 None] | None = None) -> None:
         self.path = path
         self.glossary_path = glossary_path
         self._archive = archive_path(path)
         self._clock = clock
+        self._guard = guard
+        # Own file, own lock: a dictation never waits for a decision.
+        self._replacements = replacements_path(path)
+        self._replacements_lock = threading.Lock()
         self._lock = threading.Lock()
         self._broken: dict[object, int] = {}    # per file: count at last read
         with self._lock:
@@ -347,8 +359,49 @@ class CandidateBox:
                            f"({exc})") from None
         try:
             result = glossary.add_entry(text, entry)
-        except glossary.GlossaryError as exc:     # Collision included
+            if self._guard is not None:
+                self._guard(glossary.merge([], glossary.parse_file(text)),
+                            entry)
+        except glossary.GlossaryError as exc:     # Collision, Falsifies included
             raise Conflict(str(exc)) from None
         if result.changed:
             _replace(self.glossary_path, result.text.encode("utf-8"))
         return result.line, result.changed
+
+    # --- Replacements (candidates.md, "Replacements") -----------------------
+
+    def record(self, heard: str, name: str, distance: int) -> None:
+        """One line per replacement: only the pair, never the text around it.
+        A write error costs the line, never the dictation."""
+        line = _line({"ts": _time(self._clock()), "heard": heard,
+                      "name": name, "distance": distance})
+        try:
+            with self._replacements_lock:
+                _append(self._replacements, line)
+        except OSError as exc:
+            _log.warning("replacement not recorded: %s", exc)
+
+    def replacements(self, entries: Sequence[glossary.Entry]) -> list[dict]:
+        """The recorded pairs with count and last time, most frequent first.
+        `current`: would the glossary of today still do exactly this?"""
+        try:
+            with self._replacements_lock:
+                data = _read(self._replacements)
+        except FileNotFoundError:
+            return []
+        count: collections.Counter = collections.Counter()
+        last: dict[tuple[str, str], dict] = {}
+        for raw in data.split(b"\n"):
+            try:
+                o = json.loads(raw)
+                pair = (o["heard"], o["name"])
+                o["ts"], o["distance"]
+            except (ValueError, KeyError, TypeError):
+                continue            # empty or half a line after a crash
+            count[pair] += 1
+            last[pair] = o
+        return [{"heard": heard, "name": name, "count": n,
+                 "distance": last[heard, name]["distance"],
+                 "last": last[heard, name]["ts"],
+                 "current": glossary.replace(heard, entries, log=False) == name}
+                for (heard, name), n in count.most_common()]

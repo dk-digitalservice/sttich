@@ -224,6 +224,16 @@ reviews the box later in one go.
   Return value: `{"decision": "accept", "archived": [...], "unknown": [...],
   "line": <the glossary line as it now stands in the file>, "written": <bool,
   whether the glossary file changed>}`.
+- **Guard on accept** (`sttich/guard.py`, passed in by `main()` as `guard=`):
+  between step 3 and 4 every NEW, UNMARKED spelling of the entry is checked
+  against all spellings of OTHER names and against the 10,000 most frequent
+  German words (`sttich/words_de.txt`). If it matches one of them, exactly or
+  fuzzily and regardless of the ranking, that is a `Conflict` naming the word;
+  nothing is written. There is no override switch; the deliberate way through is
+  `!` (literal only) on that spelling. Spellings already in the glossary are not
+  judged again. Limit: word groups (`Cloud oder`) are not in the list; they show
+  up in the replacements. Measured on a real glossary of 254 spellings: 19
+  match a word, 3 another name, almost all rightly.
 - **What `reject` does:** step 1, then step 5; without matches nothing.
   Return value as above with `"decision": "reject"`, `"line": null`,
   `"written": false`.
@@ -307,6 +317,18 @@ reviews the box later in one go.
   service user; without this it would be `0600`, and nobody else could read it
   for a backup. The owner necessarily changes to the service user on replace.
 
+## Replacements
+
+With a box, the server records every replacement of a dictation or meeting in
+`<stem>.replacements<suffix>` next to the candidates file, one JSON line with
+exactly `ts`, `heard`, `name`, `distance`. Only the pair, never the text around
+it. Why: after the glossary ran, nobody sees what the recognizer heard, so a
+false replacement looks like a recognition error. The file has its own lock, and
+a write error costs the line (WARNING), never the dictation.
+`replacements(entries)` (`GET /v1/glossary/replacements`) groups by pair: `heard`,
+`name`, `count`, `distance`, `last`, and `current` (does today's glossary still
+do this?), most frequent first; broken lines are skipped.
+
 ## Interface of `sttich/candidates.py`
 
 The module imports from `sttich` ONLY `glossary` and otherwise nothing beyond
@@ -367,3 +389,5 @@ KA-3 and KA-4, because the contract there is "the same function"
 | KA-9 | If any step inside `_replace` raises, exactly that exception leaves `_replace`, the target file is unchanged byte for byte and in its permission bits (a missing one stays missing), and no temp file is left in the target directory. Through the server that is a 500 with `candidates: <message>`. |
 
 KA-7 is unused (it belonged to a withdrawn design with roles via tokens).
+| KA-9 | With `guard.check`, `accept` of an entry with a new unmarked spelling that matches another name's spelling or a common word raises `Conflict` and touches no file; marked and already present spellings never do. |
+| KA-10 | `record` appends one line per call and never raises on an `OSError`; `replacements` returns every valid pair once with its count, last time and whether `glossary.replace` still yields it. |

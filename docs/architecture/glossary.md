@@ -219,7 +219,12 @@ Ground rules:
 
 ## Ranking, locking, replacement
 
-- All candidates (window × entry, exact or fuzzy) are sorted by:
+- **Exact beats fuzzy on the same window, BEFORE the ranking:** if any entry
+  matches a window exactly (or literally), all fuzzy candidates of exactly this
+  window are dropped. Why: length comes first below, so the variant
+  `BAi-Server` (9) of one name swallowed the correctly heard `AI-Server` (8) of
+  another. Between DIFFERENT, overlapping windows the length still decides.
+- All remaining candidates (window × entry, exact or fuzzy) are sorted by:
   1. longer normal form of the MATCHED anchor first,
   2. exact before fuzzy,
   3. smaller distance,
@@ -424,7 +429,7 @@ because its contract is defined through them.
 |---|---|
 | GL-1 | If no window matches an anchor (in particular for the empty list), `replace` returns the input byte for byte and logs nothing; `build_markdown(..., glossary=entries)` equals `build_markdown(...)`, also with `None` and `[]`. |
 | GL-2 | A window of 1 to n+1 words matches EXACTLY iff its normal form equals an unmarked anchor's, and FUZZILY iff the four conditions of "Normal form, words, windows, matches" hold; an anchor shorter than `FUZZY_MIN_CHARS` never matches fuzzily; `normalize` is idempotent and returns only lowercase without P/Z characters or whitespace. |
-| GL-3 | The set of replaced spans is exactly the result of the ranking (seven criteria, accept-if-free, then lock); no two replaced spans overlap; with everything else equal the request entry wins over the file entry. |
+| GL-3 | The set of replaced spans is exactly the result of the ranking (no fuzzy candidate on a window another one matches exactly, seven criteria, accept-if-free, then lock); no two replaced spans overlap; with everything else equal the request entry wins over the file entry. |
 | GL-4 | The output of `replace` is the input with EXACTLY the cores of the accepted spans replaced by `name`; every byte outside the cores is unchanged; one INFO line per changed core in the pinned format, none with `log=False`. |
 | GL-5 | For every entry list, `parse_file` of its file form (empty lines, comments, arbitrary whitespace, `!` with or without whitespace after it) and `parse_param` of its parameter form return exactly that list; a `!` after the first character is text; every broken input raises `GlossaryError` for the WHOLE input. |
 | GL-6 | For every sequence of file states (good A, good B, broken, missing, good C, in any order) `entries()` returns the file's entries when it is good and otherwise the last good version; without a change at most one `stat` and no read; exactly one warning per state change; concurrent calls never see a half-read list. |

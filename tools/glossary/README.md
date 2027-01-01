@@ -50,8 +50,11 @@ fetches the pending box and starts a Claude Code session (Sonnet, `agent.md`):
 it groups duplicates, proposes in/out per name and, after your yes, decides on
 the server (`accept` writes to the glossary and takes effect with the next
 dictation; `reject` only goes to the archive). Subcommands: `pending`,
-`glossary`, `accept "ENTRY" ID…`, `reject "REASON" ID…`. The server rejects a
-collision with 409; then nothing is written. Inside the session
+`glossary`, `replacements [all]` (what was heard → what the glossary made of it,
+with counts; look here for false replacements), `accept "ENTRY" ID…`,
+`reject "REASON" ID…`. The server rejects a collision with 409, and likewise a
+spelling that would replace another known name or a common German word (mark it
+with `!` or leave it out); then nothing is written. Inside the session
 `glossary-report` reports nothing.
 
 From a running Claude Code session the slash command `/glossary-review` does

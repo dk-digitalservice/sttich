@@ -223,7 +223,12 @@ def ref_candidates(text, raws, min_chars=MIN_CHARS, divisor=DIVISOR):
 
 
 def ref_accept(candidates):
-    """Accept in ranking order while all words are free; then lock."""
+    """Drop fuzzy candidates whose window another one matches exactly, then
+    accept in ranking order while all words are free; then lock."""
+    exact = {(k.word_index, k.word_count)
+             for k in candidates if k.distance == 0}
+    candidates = [k for k in candidates if k.distance == 0
+                  or (k.word_index, k.word_count) not in exact]
     occupied = set()
     out = []
     for k in sorted(candidates, key=lambda k: k.key):
@@ -986,9 +991,11 @@ def test_gl4_replacement_happens_only_after_grouping_into_turns():
 def test_contract_replace_signature():
     signature = inspect.signature(G.replace)
     names = list(signature.parameters)
-    assert names == ["text", "entries", "log"]
+    assert names == ["text", "entries", "log", "record"]
     assert signature.parameters["log"].kind is inspect.Parameter.KEYWORD_ONLY
     assert signature.parameters["log"].default is True
+    assert signature.parameters["record"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert signature.parameters["record"].default is None
     assert signature.parameters["entries"].default is inspect.Parameter.empty
     with pytest.raises(TypeError):
         G.replace("a", [], False)
@@ -1521,34 +1528,52 @@ def test_gl3_marked_longer_locks_the_shorter():
 
 
 def test_gl3_literal_match_counts_with_the_length_of_its_normal_form():
-    """``!AI-Server``: normal form 8, wording 9 characters. A fuzzy anchor
-    with normal form 9 beats it by criterion (1) -- with the wording length
-    it would be a tie and "exact before fuzzy"."""
+    """``!AI-Server``: normal form 8, wording 9 characters. An OVERLAPPING
+    fuzzy window with normal form 9 beats it by criterion (1) -- with the
+    wording length it would be a tie and "exact before fuzzy"."""
     raws = [RawM("AI-Server", (), "request", 1, (True,)),
-            RawM("AI-Serverx", (), "file", 1, (False,))]
-    assert ref_run_marked("AI-Server", raws)[0] == "AI-Serverx"     # check
+            RawM("Server abc", (), "file", 1, (False,))]
+    assert ref_run_marked("AI-Server abd", raws)[0] == "AI-Server abc"  # check
     with _log_records() as records:
-        assert G.replace("AI-Server", [_entry_m(r) for r in raws]) == "AI-Serverx"
+        assert G.replace("AI-Server abd",
+                         [_entry_m(r) for r in raws]) == "AI-Server abc"
     assert _messages(records, logging.INFO) == [
-        "AI-Server → AI-Serverx (fuzzy, d=1)"
+        "Server abd → Server abc (fuzzy, d=1)"
     ]
 
 
+@pytest.mark.parametrize("marked", (False, True))
+def test_gl3_exact_beats_a_longer_fuzzy_on_the_same_window(marked):
+    """The case from practice: the variant ``BAi-Server`` (9) of another entry
+    swallowed the correctly heard ``AI-Server`` (8)."""
+    entries = [_entry_m(r) for r in (
+        RawM("velto-ai", ("BAi-Server",), "file", 1, (False, False)),
+        RawM("aiserver", ("AI-Server",), "file", 2, (False, marked)))]
+    assert G.replace("vom AI-Server auf BAi-Server", entries) == \
+        "vom aiserver auf velto-ai"
+
+
+def test_record_gets_every_change_and_nothing_else():
+    entries = [_entry(Raw("Photosphäre", (), "file", 1))]
+    seen = []
+    G.replace("Photosfäre Photosphäre photosphäre", entries, log=False,
+              record=lambda *a: seen.append(a))
+    assert sorted(seen) == [("Photosfäre", "Photosphäre", 2),
+                            ("photosphäre", "Photosphäre", 0)]
+
+
 def test_gl8_literal_match_is_the_minimum_before_the_longer_fuzzy():
-    """An entry hits the same window literally (distance 0, normal form 8)
-    and fuzzily via a longer variant (distance 1, normal form 9): the hit
-    anchor is the literal one, so the entry loses against a second one whose
-    anchor has 9 characters."""
+    """An entry hits the same window literally (distance 0) and fuzzily via a
+    longer variant (distance 1): the hit anchor is the literal one, so the
+    entry keeps the window against a second one that is only similar."""
     raws = [
         RawM("AI-Server", ("AI-Serverx",), "request", 1, (True, False)),
         RawM("AI-Servery", (), "file", 1, (False,)),
     ]
-    assert ref_run_marked("AI-Server", raws)[0] == "AI-Servery"     # check
+    assert ref_run_marked("AI-Server", raws)[0] == "AI-Server"      # check
     with _log_records() as records:
-        assert G.replace("AI-Server", [_entry_m(r) for r in raws]) == "AI-Servery"
-    assert _messages(records, logging.INFO) == [
-        "AI-Server → AI-Servery (fuzzy, d=1)"
-    ]
+        assert G.replace("AI-Server", [_entry_m(r) for r in raws]) == "AI-Server"
+    assert _messages(records, logging.INFO) == []
 
 
 # --- GL-9: order of the entries -----------------------------------------------

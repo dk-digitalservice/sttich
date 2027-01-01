@@ -71,7 +71,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from sttich import audio, server
+from sttich import audio, guard, server
 from sttich import glossary as G
 from sttich import candidates as C
 from sttich import transcribe as T
@@ -1053,6 +1053,7 @@ def test_main_passes_exactly_the_given_flags(gf, cf, host, port,
         assert binding.arguments["path"] == cf, binding.arguments
         assert binding.arguments["glossary_path"] == (gf or None), \
             binding.arguments
+        assert binding.arguments["guard"] is guard.check, binding.arguments
         expected_kw["candidates"] = box_obj
     assert set(c_kw) == set(expected_kw), c_kw
     for name, value in expected_kw.items():
@@ -1119,11 +1120,12 @@ ROUTES = (
     ("/v1/glossary/candidates/decide", "POST", True,
      {"200", "400", "404", "409", "500"}),
     ("/v1/glossary/candidates/archive", "GET", False, {"200", "404"}),
+    ("/v1/glossary/replacements", "GET", False, {"200", "404"}),
 )
 
 
 @pytest.mark.parametrize("form", ("one", "glossary", "box"))
-def test_contract_the_five_routes_are_always_registered(basis, form):
+def test_contract_the_six_routes_are_always_registered(basis, form):
     """No conditional registration: even ``create_app(engine)`` has all
     five; the POST handlers are ``async def``, the GET handlers ``sync def``;
     the schema names per path the error codes and never 401/403."""
@@ -1150,6 +1152,30 @@ def test_contract_the_five_routes_are_always_registered(basis, form):
     for path in ("/health", "/v1/audio/transcriptions", "/v1/audio/stream",
                  "/v1/jobs", "/v1/jobs/{job_id}", "/v1/jobs/{job_id}/result"):
         assert path in schema, sorted(schema)
+
+
+@pytest.mark.parametrize("fmt", ("json", "verbose_json"))
+def test_dictation_and_stream_record_replacements_once(basis, fmt):
+    """One line per replacement, also with ``verbose_json`` (which replaces
+    per segment a second time); the endpoint shows pair and count."""
+    from fastapi.testclient import TestClient
+
+    folder = basis / f"v{next(_COUNTER)}"
+    folder.mkdir()
+    (folder / "g.txt").write_text("Ferdium = Pferdium\n", encoding="utf-8")
+    segments = [T.TranscriptSegment(0.0, 1.0, "ich starte Pferdium")]
+    client = TestClient(server.create_app(
+        _Engine(segments), G.FileGlossary(folder / "g.txt"),
+        C.CandidateBox(folder / "k.jsonl", glossary_path=folder / "g.txt")))
+    with _previous_seams(folder):
+        assert client.post("/v1/audio/transcriptions",
+                           files={"file": ("a.wav", b"stub")},
+                           data={"response_format": fmt}).status_code == 200
+        assert client.post("/v1/audio/stream", content=b"\0\0" * 8,
+                           params={"response_format": fmt}).status_code == 200
+    (pair,) = client.get("/v1/glossary/replacements").json()
+    assert (pair["heard"], pair["name"], pair["count"], pair["current"]) == (
+        "Pferdium", "Ferdium", 2, True)
 
 
 def test_contract_create_app_has_three_parameters():

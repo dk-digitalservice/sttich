@@ -40,8 +40,8 @@ finished text after transcription; the query parameter ``glossary`` of the
 three endpoints supplements the file. Without both, every response is the one
 of today (glossary.md, server-api.md "Glossary").
 
-``--candidates-file`` turns on the glossary collection box: five endpoints
-under ``/v1/glossary`` (report, read, accept/reject, archive), likewise
+``--candidates-file`` turns on the glossary collection box: six endpoints
+under ``/v1/glossary`` (report, read, accept/reject, archive, replacements), likewise
 without auth (candidates.md, server-api.md "Glossary maintenance").
 """
 
@@ -70,6 +70,7 @@ import numpy as np
 from . import (__version__, audio, diarize, merge, models, output, stream)
 from . import candidates as cand
 from . import glossary as gloss
+from . import guard
 from . import transcribe as T
 
 PRIO_DICTATION = 0
@@ -159,6 +160,8 @@ class Job:
     # file glossary from ``create_app``; it is read only at job end.
     glossary: list = field(default_factory=list)
     glossary_file: Optional[gloss.FileGlossary] = None
+    # Recorder of the replacements (``CandidateBox.record``) or ``None``.
+    record: Optional[Callable[[str, str, int], None]] = None
 
     def public(self) -> dict:
         return {
@@ -415,7 +418,8 @@ class Engine:
             job.markdown = output.build_markdown(merged, meta, glossary=entries)
             job.merged = [
                 dataclasses.replace(m, text=gloss.replace(m.text, entries,
-                                                           log=False))
+                                                           log=False,
+                                                           record=job.record))
                 for m in merged
             ]
             job.status = "done"
@@ -492,7 +496,8 @@ def create_app(engine: Engine, glossary: Optional[gloss.FileGlossary] = None,
             list(glossary_entries),
             file_glossary.entries() if file_glossary else [])
         text = gloss.replace(" ".join(s.text for s in segments).strip(),
-                               entries)
+                               entries,
+                               record=candidates.record if candidates else None)
         if response_format == "text":
             return PlainTextResponse(text)
         if response_format == "verbose_json":
@@ -678,7 +683,8 @@ def create_app(engine: Engine, glossary: Optional[gloss.FileGlossary] = None,
             raise HTTPException(status_code=400, detail=f"date: {exc}") from exc
         job = Job(id=uuid.uuid4().hex[:12], filename=filename, speakers=speakers,
                   meeting_date=meeting_date, prefix=prefix, language=language,
-                  glossary=entries, glossary_file=file_glossary)
+                  glossary=entries, glossary_file=file_glossary,
+                  record=candidates.record if candidates else None)
         engine.submit_job(job, _save_upload(file))
         return job.public()
 
@@ -725,7 +731,7 @@ def create_app(engine: Engine, glossary: Optional[gloss.FileGlossary] = None,
             raise HTTPException(status_code=409, detail="job still running")
         del engine.jobs[job_id]
 
-    # Glossary maintenance (server-api.md, "Glossary maintenance"): five
+    # Glossary maintenance (server-api.md, "Glossary maintenance"): six
     # endpoints, always registered, without auth. Order at each: switch ->
     # body. None reads the engine, none goes over the GPU queue.
     box = candidates
@@ -802,6 +808,11 @@ def create_app(engine: Engine, glossary: Optional[gloss.FileGlossary] = None,
     def get_archive():
         return _box_or_404().archive()
 
+    @app.get("/v1/glossary/replacements", responses=no_box)
+    def get_replacements():
+        return _box_or_404().replacements(
+            file_glossary.entries() if file_glossary else [])
+
     return app
 
 
@@ -852,7 +863,8 @@ def main(argv: list[str] | None = None) -> int:
     kw = {}
     if args.candidates_file:
         kw["candidates"] = cand.CandidateBox(
-            args.candidates_file, glossary_path=args.glossary_file or None)
+            args.candidates_file, glossary_path=args.glossary_file or None,
+            guard=guard.check)
     if args.glossary_file:
         kw["glossary"] = gloss.FileGlossary(args.glossary_file)
     app = create_app(engine, **kw)

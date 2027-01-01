@@ -4,12 +4,16 @@
     glossary-review                           fetch the box, start a review session
     glossary-review pending                   show the pending box, grouped
     glossary-review glossary                  show the server's current glossary
+    glossary-review replacements [all]        heard → replaced, most frequent first
     glossary-review accept "ENTRY" ID…        write to the glossary, archive the reports
     glossary-review reject "REASON" ID…       only archive the reports
 
 ENTRY has the form of a glossary line: `Correct = Variant1, !Variant2`.
 The server owns the glossary and checks for collisions on accept (then
-error 409, nothing written). `accept` without IDs only writes the entry.
+error 409, nothing written). It also refuses a spelling that would replace
+another known name or an ordinary word; `!` marks it literal-only.
+`replacements` leaves out what today's glossary no longer does (`all` shows
+it). `accept` without IDs only writes the entry.
 
 Without arguments a Claude session (Sonnet) starts with the pending box and
 the instructions from agent.md; it proposes, you decide. Inside this session
@@ -50,7 +54,7 @@ def call(path: str, body: dict | None = None):
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "replace")[:300]
+        detail = e.read().decode("utf-8", "replace")[:2000]
         try:
             detail = json.loads(detail).get("detail", detail)
         except (ValueError, AttributeError):
@@ -90,6 +94,16 @@ def glossary_text() -> str:
                  for n, lit in zip([e["name"], *e["variants"]], e["literal"])]
         lines.append(names[0] + (" = " + ", ".join(names[1:]) if len(names) > 1 else ""))
     return "\n".join(lines) or "glossary empty"
+
+
+def replacements_text(everything: bool) -> str:
+    lines = []
+    for r in call("/v1/glossary/replacements"):
+        if r["current"] or everything:
+            kind = "exact" if r["distance"] == 0 else "fuzzy"
+            lines.append(f"{r['count']}× {r['heard']} → {r['name']} ({kind}, last "
+                         f"{r['last'][:10]}{'' if r['current'] else ', no longer'})")
+    return "\n".join(lines) or "no replacements"
 
 
 def accept(entry: str, ids: list[str]) -> str:
@@ -135,6 +149,9 @@ def main(argv: list[str]) -> int:
             return 0
         if cmd == "glossary" and not rest:
             print(glossary_text())
+            return 0
+        if cmd == "replacements" and rest in ([], ["all"]):
+            print(replacements_text(bool(rest)))
             return 0
         if cmd == "accept" and rest:
             print(accept(rest[0], rest[1:]))
